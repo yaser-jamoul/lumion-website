@@ -1,0 +1,27 @@
+name: CI
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check pages exist and are non-empty
+        run: |
+          for f in index.html privacy.html terms.html; do
+            test -s "$f" || { echo "::error::Missing or empty $f"; exit 1; }
+          done
+      - name: Basic HTML sanity
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          import sys
+          for f in ["index.html","privacy.html","terms.html"]:
+              src=open(f,encoding="utf-8").read()
+              HTMLParser().feed(src)
+              assert "<title>" in src.lower(), f+" missing title"
+          print("HTML OK")
+          PY
