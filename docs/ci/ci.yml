@@ -9,19 +9,75 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check pages exist and are non-empty
-        run: |
-          for f in index.html privacy.html terms.html; do
-            test -s "$f" || { echo "::error::Missing or empty $f"; exit 1; }
-          done
-      - name: Basic HTML sanity
+      - name: Validate pages, links, and required legal text
         run: |
           python3 - <<'PY'
           from html.parser import HTMLParser
-          import sys
-          for f in ["index.html","privacy.html","terms.html"]:
-              src=open(f,encoding="utf-8").read()
-              HTMLParser().feed(src)
-              assert "<title>" in src.lower(), f+" missing title"
-          print("HTML OK")
+          import os, re, sys
+
+          pages = ["index.html", "privacy.html", "terms.html"]
+          errors = []
+
+          class LinkParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.hrefs = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == "a":
+                      for k, v in attrs:
+                          if k == "href" and v:
+                              self.hrefs.append(v)
+
+          contents = {}
+          for f in pages:
+              if not os.path.isfile(f) or os.path.getsize(f) == 0:
+                  errors.append(f"Missing or empty {f}")
+                  continue
+              src = open(f, encoding="utf-8").read()
+              contents[f] = src
+              parser = LinkParser()
+              parser.feed(src)  # raises on malformed HTML structure
+              if "<title>" not in src.lower():
+                  errors.append(f"{f} missing <title>")
+              for href in parser.hrefs:
+                  if href.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  target = href.split("#")[0].split("?")[0]
+                  if target and not os.path.isfile(target):
+                      errors.append(f"{f} links to missing local file: {href}")
+
+          index = contents.get("index.html", "")
+          for required in ['href="privacy.html"', 'href="terms.html"',
+                           "mailto:support@lumionuv.com"]:
+              if required not in index:
+                  errors.append(f"index.html missing {required}")
+
+          for f in ["privacy.html", "terms.html"]:
+              src = contents.get(f, "")
+              if "mailto:support@lumionuv.com" not in src:
+                  errors.append(f"{f} missing support email")
+              if "not a medical" not in src.lower() and "not medical" not in src.lower():
+                  errors.append(f"{f} missing medical disclaimer")
+              if "diagnos" not in src.lower():
+                  errors.append(f"{f} missing diagnosis disclaimer")
+
+          forbidden = [
+              "draft for owner review",
+              "smart protection",
+              "uv-protection",
+              "enjoy it safely",
+              "before exposure becomes harm",
+              "guaranteed protection",
+              "protects you from",
+          ]
+          for f, src in contents.items():
+              low = src.lower()
+              for phrase in forbidden:
+                  if phrase in low:
+                      errors.append(f"{f} contains misleading/draft phrase: {phrase!r}")
+
+          if errors:
+              print("\n".join("::error::" + e for e in errors))
+              sys.exit(1)
+          print("All pages, links, and legal-text checks passed.")
           PY
