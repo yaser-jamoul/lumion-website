@@ -1,0 +1,8 @@
+name: Feature request
+description: Suggest an improvement for Lumion
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes: {label: Your idea, description: What should Lumion do and why?}
+    validations: {required: true}
